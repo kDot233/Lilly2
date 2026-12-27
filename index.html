@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Для тебя</title>
+<style>
+  html, body {
+    margin: 0; padding: 0;
+    background: #000;
+    overflow: hidden;
+    width: 100%; height: 100%;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W = 0, H = 0;
+let DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ==== НАСТРОЙКИ ====
+const CHARS = "абвгдежзиклмнопрстуфхцчшщъыьэюя0123456789*+=#@$%&";
+const PETALS_OUTER = 6;
+const PETALS_INNER = 6;
+
+const U_STEPS = 18;
+const V_STEPS = 6;
+const SKIP_THRESHOLD = 0.12;
+
+// Тайминги (сек)
+const T_OPEN = 3.0;        // раскрытие
+const T_HOLD = 2.0;        // держится
+const T_CLOSE = 2.5;       // закрывается
+const T_TO_HEART = 3.0;    // плавно перетекает в сердце
+const T_HEART_HOLD = 3.0;  // сердечко держится 3 сек
+const T_FALL = 2.5;        // рассыпается
+const T_FADE = 2.0;        // затухает
+
+const TOTAL = T_OPEN + T_HOLD + T_CLOSE + T_TO_HEART + T_HEART_HOLD + T_FALL + T_FADE;
+
+function rnd(seed) {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+function ease(x) { return x * x * (3 - 2 * x); }
+function easeInOut(x) { return x < 0.5 ? 2*x*x : 1 - Math.pow(-2*x+2, 2)/2; }
+
+// ==== ТОЧКИ СЕРДЕЧКА ====
+function heartPoint(t) {
+  const x = 16 * Math.pow(Math.sin(t), 3);
+  const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+  return { x: x / 16, y: -y / 16 };
+}
+
+const heartPoints = [];
+const HEART_N = 200;
+for (let i = 0; i < HEART_N; i++) {
+  const t = (i / HEART_N) * Math.PI * 2;
+  const hp = heartPoint(t);
+  const layers = [1.0, 0.82, 0.64, 0.46, 0.28];
+  for (let l = 0; l < layers.length; l++) {
+    const sc = layers[l];
+    heartPoints.push({
+      x: hp.x * sc,
+      y: hp.y * sc,
+    });
+  }
+}
+
+for (let i = heartPoints.length - 1; i > 0; i--) {
+  const j = Math.floor(rnd(i * 3.7) * (i + 1));
+  [heartPoints[i], heartPoints[j]] = [heartPoints[j], heartPoints[i]];
+}
+
+// ==== ЧАСТИЦЫ ====
+const particles = [];
+let seedCounter = 0;
+
+function addPetal(phi, layer, layerScale, layerTilt) {
+  for (let iu = 0; iu <= U_STEPS; iu++) {
+    const u = iu / U_STEPS;
+    for (let iv = 0; iv <= V_STEPS; iv++) {
+      const v = (iv / V_STEPS) * 2 - 1;
+
+      if (rnd(seedCounter++) < SKIP_THRESHOLD) continue;
+
+      const s = seedCounter;
+      const hp = heartPoints[particles.length % heartPoints.length];
+
+      particles.push({
+        u, v, phi,
+        layer, layerScale, layerTilt,
+        dirX: rnd(s * 1.1) * 2 - 1,
+        dirY: rnd(s * 2.3) * 2 - 1,
+        dirZ: rnd(s * 3.7) * 2 - 1,
+        speed: 0.35 + rnd(s * 4.1) * 0.9,
+        delay: rnd(s * 5.3) * 0.25,
+        char: CHARS[Math.floor(rnd(s * 6.7) * CHARS.length)],
+        size: 6.5 + rnd(s * 7.9) * 4.5,
+        heartX: hp.x + (rnd(s * 8.1) - 0.5) * 0.04,
+        heartY: hp.y + (rnd(s * 9.3) - 0.5) * 0.04,
+        heartDelay: rnd(s * 10.7) * 0.3,
+      });
+    }
+  }
+}
+
+for (let p = 0; p < PETALS_OUTER; p++) {
+  addPetal(p * (Math.PI * 2 / PETALS_OUTER), 0, 1.0, 0.0);
+}
+for (let p = 0; p < PETALS_INNER; p++) {
+  addPetal(p * (Math.PI * 2 / PETALS_INNER) + Math.PI / PETALS_INNER, 1, 0.68, 0.12);
+}
+
+// Тычинки
+const stamens = [];
+for (let k = 0; k < 7; k++) {
+  const a = k * Math.PI * 2 / 7 + rnd(k) * 0.4;
+  const r = 0.20 + rnd(k + 10) * 0.08;
+  const s = 1000 + k;
+  stamens.push({
+    a, r,
+    char: "✿",
+    size: 9,
+    phase: rnd(s + 3) * Math.PI * 2,
+  });
+}
+
+// ==== ПРОЕКЦИЯ ====
+function project(x, y, z, cx, cy, scale) {
+  const cosA = 0.92, sinA = 0.38;
+  let rx = x * cosA - y * sinA;
+  let ry = x * sinA + y * cosA;
+  let rz = z;
+
+  const persp = 1 / (1 + rz * 0.35);
+  let sx = cx + rx * scale * persp;
+  let sy = cy - ry * scale * persp * 0.92 + rz * scale * 0.42 * persp;
+
+  return { x: sx, y: sy, persp };
+}
+
+function petalPoint(p, openAmt, cx, cy, scale) {
+  const { u, v, phi, layerScale, layerTilt } = p;
+  const length = 1.0 * layerScale;
+  const width = 0.34 * layerScale * Math.pow(Math.sin(Math.PI * u), 0.72) * (1 - 0.22 * u);
+
+  const curl = 0.72 * (1 - openAmt) + 0.16 * openAmt;
+  const tiltBase = 0.12 + layerTilt;
+  const tilt = tiltBase + (1.08 + layerTilt) * openAmt * (0.45 + 0.55 * u);
+
+  const r = length * u;
+  const xL = r * Math.cos(tilt);
+  const zL = r * Math.sin(tilt) + curl * u * u * 0.9;
+  const yL = v * width;
+
+  let x = xL * Math.cos(phi) - yL * Math.sin(phi);
+  let y = xL * Math.sin(phi) + yL * Math.cos(phi);
+  let z = zL;
+
+  return project(x, y, z, cx, cy, scale);
+}
+
+// ==== ЦИКЛ ====
+let start = null;
+let lastFrame = 0;
+
+function frame(now) {
+  if (now - lastFrame < 33) {
+    requestAnimationFrame(frame);
+    return;
+  }
+  lastFrame = now;
+
+  if (!start) start = now;
+  let t = ((now - start) / 1000) % TOTAL;
+
+  let phase = 'open';
+  let phaseT = 0;
+  let openAmt = 0, toHeartAmt = 0, fallAmt = 0, fadeAmt = 0;
+
+  if (t < T_OPEN) {
+    phase = 'open';
+    phaseT = t / T_OPEN;
+    openAmt = ease(clamp(phaseT, 0, 1));
+  } else if (t < T_OPEN + T_HOLD) {
+    phase = 'hold';
+    openAmt = 1;
+  } else if (t < T_OPEN + T_HOLD + T_CLOSE) {
+    phase = 'close';
+    phaseT = (t - T_OPEN - T_HOLD) / T_CLOSE;
+    openAmt = 1 - ease(clamp(phaseT, 0, 1));
+  } else if (t < T_OPEN + T_HOLD + T_CLOSE + T_TO_HEART) {
+    phase = 'toHeart';
+    phaseT = (t - T_OPEN - T_HOLD - T_CLOSE) / T_TO_HEART;
+    openAmt = 0;
+    toHeartAmt = easeInOut(clamp(phaseT, 0, 1));
+  } else if (t < T_OPEN + T_HOLD + T_CLOSE + T_TO_HEART + T_HEART_HOLD) {
+    phase = 'heartHold';
+    openAmt = 0;
+    toHeartAmt = 1;
+  } else if (t < T_OPEN + T_HOLD + T_CLOSE + T_TO_HEART + T_HEART_HOLD + T_FALL) {
+    phase = 'fall';
+    phaseT = (t - T_OPEN - T_HOLD - T_CLOSE - T_TO_HEART - T_HEART_HOLD) / T_FALL;
+    openAmt = 0;
+    toHeartAmt = 1;
+    fallAmt = ease(clamp(phaseT, 0, 1));
+  } else {
+    phase = 'fade';
+    phaseT = (t - T_OPEN - T_HOLD - T_CLOSE - T_TO_HEART - T_HEART_HOLD - T_FALL) / T_FADE;
+    openAmt = 0;
+    toHeartAmt = 1;
+    fallAmt = 1;
+    fadeAmt = ease(clamp(phaseT, 0, 1));
+  }
+
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0, 0, W, H);
+
+  const cx = W / 2;
+  const cy = H / 2;
+  const scale = Math.min(W, H) * 0.42;
+  const heartScale = Math.min(W, H) * 0.38;
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  for (let layer = 1; layer >= 0; layer--) {
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+      if (p.layer !== layer) continue;
+
+      const pos = petalPoint(p, openAmt, cx, cy, scale);
+      let x = pos.x;
+      let y = pos.y;
+      let persp = pos.persp;
+      let alpha = 1;
+
+      if (toHeartAmt > 0) {
+        const hx = cx + p.heartX * heartScale;
+        const hy = cy + p.heartY * heartScale;
+
+        const d = Math.max(0, phaseT - p.heartDelay) / (1 - p.heartDelay || 1);
+        const g = easeInOut(clamp(d, 0, 1));
+
+        let heartPos = 1;
+        if (phase === 'toHeart') heartPos = g;
+        else if (phase === 'heartHold') heartPos = 1;
+        else heartPos = 1;
+
+        x = pos.x + (hx - pos.x) * heartPos;
+        y = pos.y + (hy - pos.y) * heartPos;
+
+        if (phase === 'heartHold') {
+          const pulse = 1 + Math.sin(t * 3) * 0.02;
+          x = cx + (x - cx) * pulse;
+          y = cy + (y - cy) * pulse;
+        }
+      }
+
+      if (phase === 'fall' || phase === 'fade') {
+        const f = fallAmt;
+        const d = Math.max(0, f - p.delay) / (1 - p.delay || 1);
+        const df = ease(clamp(d, 0, 1));
+        const hx = cx + p.heartX * heartScale;
+        const hy = cy + p.heartY * heartScale;
+        x = hx + p.dirX * df * p.speed * scale * 1.1;
+        y = hy + p.dirY * df * p.speed * scale * 1.1 - df * df * scale * 1.1;
+        alpha = clamp(1 - df * p.speed * 0.9, 0, 1);
+      }
+
+      if (phase === 'fade') {
+        alpha *= (1 - fadeAmt);
+      }
+
+      if (alpha <= 0.02) continue;
+
+      let rCol = 255, gCol, bCol;
+      const tip = Math.pow(p.u, 1.35);
+      const flowerG = Math.floor(255 - tip * 145);
+      const flowerB = Math.floor(255 - tip * 70);
+
+      let heartMix = 0;
+      if (phase === 'toHeart') heartMix = toHeartAmt;
+      else if (phase === 'heartHold' || phase === 'fall' || phase === 'fade') heartMix = 1;
+
+      const heartG = Math.floor(90 - Math.abs(p.heartX) * 40);
+      const heartB = Math.floor(140 - Math.abs(p.heartY) * 40);
+
+      gCol = Math.floor(flowerG * (1 - heartMix) + heartG * heartMix);
+      bCol = Math.floor(flowerB * (1 - heartMix) + heartB * heartMix);
+
+      const depthFade = 0.55 + 0.45 * persp;
+
+      ctx.font = `${Math.round(p.size * persp * DPR) / DPR}px monospace`;
+      ctx.fillStyle = `rgba(${rCol},${gCol},${bCol},${alpha * depthFade * 0.92})`;
+      ctx.fillText(p.char, x, y);
+    }
+  }
+
+  if (phase === 'open' || phase === 'hold' || phase === 'close') {
+    for (const st of stamens) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2 + st.phase);
+      const r = st.r * scale * (0.35 + 0.65 * openAmt);
+      const x = cx + Math.cos(st.a) * r;
+      const y = cy - Math.sin(st.a) * r * 0.55 - r * 0.35;
+      const size = st.size * (0.9 + 0.2 * pulse);
+      ctx.font = `${Math.round(size)}px monospace`;
+      ctx.fillStyle = `rgba(255,225,90,0.95)`;
+      ctx.fillText(st.char, x, y);
+    }
+  }
+
+  if (phase === 'heartHold' || phase === 'fall' || phase === 'fade') {
+    let a = 1;
+    if (phase === 'fall') a = 1 - fallAmt * 0.5;
+    if (phase === 'fade') a = (1 - fallAmt * 0.5) * (1 - fadeAmt);
+    if (a > 0.02) {
+      ctx.font = `18px sans-serif`;
+      ctx.fillStyle = `rgba(255,180,210,${a * 0.9})`;
+      ctx.fillText("это для тебя ♥", W / 2, H * 0.88);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
